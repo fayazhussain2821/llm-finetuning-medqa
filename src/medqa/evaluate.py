@@ -165,7 +165,9 @@ def evaluate_model(
     write_per_example(run_name, metrics.pop("per_example"))
     metrics.update(
         {
-            "model": spec.key,
+            # `model` groups an arm with its base-model control; `spec` says which recipe
+            "model": spec.arm_family,
+            "spec": spec.key,
             "base_id": spec.base_id,
             "fine_tuned": not base,
             # when, recorded by the run itself — the README states this date, and
@@ -215,6 +217,22 @@ def write_metrics(run_name: str, metrics: dict, path: Path = config.METRICS_PATH
     update_metrics(run_name, metrics, path)
 
 
+def _arms_with_controls(runs: dict) -> list[tuple[str, dict, dict | None]]:
+    """Every published fine-tuned run, paired with its family's `<family>-base` control.
+
+    One line per fine-tuned run, not per model: `tinyllama-lora` and `tinyllama-qlora`
+    share a base model and a control, and each needs its own improvement figure.
+    Seeded variance runs are left out — they bracket a published run, they are not one.
+    """
+    pairs = []
+    for name, m in sorted(runs.items()):
+        is_ft = m.get("fine_tuned", not name.endswith("-base"))
+        if not is_ft or name.endswith("-base") or "-seed" in name:
+            continue
+        pairs.append((name, m, runs.get(f"{m['model']}-base")))
+    return pairs
+
+
 def comparison_table(path: Path = config.METRICS_PATH) -> str:
     """Render whatever has actually been measured. No number is typed in here."""
     if not path.exists():
@@ -229,13 +247,16 @@ def comparison_table(path: Path = config.METRICS_PATH) -> str:
         )
 
     lines.append("")
-    for key in sorted({m["model"] for m in runs.values()}):
-        ft, bs = runs.get(f"{key}-lora") or runs.get(f"{key}-qlora"), runs.get(f"{key}-base")
-        if ft and bs:
+    for name, ft, bs in _arms_with_controls(runs):
+        if bs:
             delta = (bs["bits_per_byte"] - ft["bits_per_byte"]) / bs["bits_per_byte"] * 100
-            lines.append(f"{key}: fine-tuning cut bits/byte by {delta:.1f}% vs the same base model")
-        elif ft:
-            lines.append(f"{key}: no `--base` control measured yet — improvement is unattributable")
+            lines.append(
+                f"{name}: fine-tuning cut bits/byte by {delta:.1f}% vs the same base model"
+            )
+        else:
+            lines.append(
+                f"{name}: no `--base` control measured yet — improvement is unattributable"
+            )
 
     lines.append("\nCompare bits/byte across models; perplexity only within one tokenizer.")
     return "\n".join(lines)
@@ -263,16 +284,15 @@ def markdown_table(path: Path = config.METRICS_PATH) -> str:
         )
 
     lines.append("")
-    for key in sorted({m["model"] for m in runs.values()}):
-        ft = runs.get(f"{key}-lora") or runs.get(f"{key}-qlora")
-        bs = runs.get(f"{key}-base")
-        if ft and bs:
+    for name, ft, bs in _arms_with_controls(runs):
+        if bs:
             delta = (bs["bits_per_byte"] - ft["bits_per_byte"]) / bs["bits_per_byte"] * 100
             lines.append(
-                f"- **{key}**: fine-tuning cut bits/byte by **{delta:.1f}%** vs its own base model."
+                f"- **{name}**: fine-tuning cut bits/byte by **{delta:.1f}%** "
+                "vs its own base model."
             )
-        elif ft:
-            lines.append(f"- **{key}**: no control measured — the improvement is unattributable.")
+        else:
+            lines.append(f"- **{name}**: no control measured — the improvement is unattributable.")
     return "\n".join(lines)
 
 

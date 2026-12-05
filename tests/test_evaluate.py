@@ -182,3 +182,46 @@ def test_comparison_table_without_metrics_file(tmp_path):
 def test_metrics_path_lives_under_outputs():
     """outputs/ is gitignored — metrics must never land in a commit by accident."""
     assert config.METRICS_PATH.parent == config.OUTPUT_DIR
+
+
+def test_two_arms_sharing_a_base_model_each_get_an_improvement_line(tmp_path):
+    """LoRA and QLoRA on TinyLlama share one control; neither may hide the other."""
+    path = tmp_path / "metrics.json"
+    path.write_text(
+        json.dumps(
+            {
+                "tinyllama-base": {
+                    "bits_per_byte": 1.0,
+                    "perplexity": 5.0,
+                    "n_examples": 10,
+                    "model": "tinyllama",
+                    "fine_tuned": False,
+                },
+                "tinyllama-qlora": {
+                    "bits_per_byte": 0.6,
+                    "perplexity": 3.0,
+                    "n_examples": 10,
+                    "model": "tinyllama",
+                    "fine_tuned": True,
+                },
+                "tinyllama-lora": {
+                    "bits_per_byte": 0.5,
+                    "perplexity": 2.5,
+                    "n_examples": 10,
+                    "model": "tinyllama",
+                    "fine_tuned": True,
+                },
+                "tinyllama-lora-seed43": {
+                    "bits_per_byte": 0.55,
+                    "perplexity": 2.6,
+                    "n_examples": 10,
+                    "model": "tinyllama",
+                    "fine_tuned": True,
+                },
+            }
+        )
+    )
+    table = evaluate.comparison_table(path)
+    assert "tinyllama-qlora: fine-tuning cut bits/byte by 40.0%" in table
+    assert "tinyllama-lora: fine-tuning cut bits/byte by 50.0%" in table
+    assert "seed43: fine-tuning" not in table

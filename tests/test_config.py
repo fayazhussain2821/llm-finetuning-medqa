@@ -6,8 +6,8 @@ import pytest
 from medqa import config
 
 
-def test_both_specs_registered():
-    assert set(config.MODEL_SPECS) == {"gpt2", "tinyllama"}
+def test_all_specs_registered():
+    assert set(config.MODEL_SPECS) == {"gpt2", "tinyllama", "tinyllama-lora"}
 
 
 def test_get_spec_rejects_unknown():
@@ -94,3 +94,50 @@ def test_arm_names_have_exactly_one_definition():
     source = inspect.getsource(models.load_arm)
     assert "seeded_run_name" in source
     assert "qlora" not in source  # the naming rule lives on the spec, not here
+
+
+# ── LoRA vs QLoRA on the same model ────────────────────────────────────
+def test_lora_arm_differs_from_qlora_only_in_quantisation():
+    """The comparison is only about how the frozen base is stored. If anyone tunes
+    the LoRA arm's batch, optimiser, warmup or adapter shape, it stops being that."""
+    lora, qlora = config.TINYLLAMA_LORA, config.TINYLLAMA
+    same = (
+        "base_id",
+        "prompt_style",
+        "target_modules",
+        "per_device_batch_size",
+        "gradient_accumulation_steps",
+        "gradient_checkpointing",
+        "optim",
+        "warmup_ratio",
+        "extra",
+    )
+    for name in same:
+        assert getattr(lora, name) == getattr(qlora, name), name
+    assert qlora.load_in_4bit and not lora.load_in_4bit
+    assert lora.base_dtype == "float16"
+
+
+def test_lora_arm_shares_the_qlora_arms_control():
+    """Same base model, so one untrained control serves both fine-tuned arms."""
+    assert config.TINYLLAMA_LORA.seeded_run_name(config.TRAIN_SEED) == "tinyllama-lora"
+    assert config.TINYLLAMA.seeded_run_name(config.TRAIN_SEED) == "tinyllama-qlora"
+    assert (
+        config.TINYLLAMA_LORA.seeded_run_name(config.TRAIN_SEED, base=True)
+        == config.TINYLLAMA.seeded_run_name(config.TRAIN_SEED, base=True)
+        == "tinyllama-base"
+    )
+    assert config.TINYLLAMA_LORA.seeded_run_name(43) == "tinyllama-lora-seed43"
+
+
+def test_lora_arm_has_its_own_adapter_and_hub_repo():
+    """Otherwise training it would overwrite the published QLoRA adapter."""
+    assert config.TINYLLAMA_LORA.output_dir != config.TINYLLAMA.output_dir
+    assert config.TINYLLAMA_LORA.hub_repo != config.TINYLLAMA.hub_repo
+
+
+def test_existing_arms_keep_their_run_names():
+    """Adding a family field must not rename anything already in metrics.json."""
+    assert config.GPT2.arm_family == "gpt2"
+    assert config.GPT2.seeded_run_name(config.TRAIN_SEED) == "gpt2-lora"
+    assert config.GPT2.base_dtype is None

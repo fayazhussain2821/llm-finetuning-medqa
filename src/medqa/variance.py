@@ -162,6 +162,9 @@ def default_comparisons(runs: list[str]) -> list[tuple[str, str]]:
     pairs = [
         ("gpt2-lora", "gpt2-base"),
         ("tinyllama-qlora", "tinyllama-base"),
+        ("tinyllama-lora", "tinyllama-base"),
+        # same model, same recipe, 4-bit vs 16-bit base: what quantisation cost
+        ("tinyllama-lora", "tinyllama-qlora"),
         ("tinyllama-qlora", "gpt2-lora"),
         ("tinyllama-base", "gpt2-lora"),
     ]

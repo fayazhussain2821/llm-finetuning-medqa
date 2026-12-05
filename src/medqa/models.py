@@ -108,10 +108,24 @@ def load_for_training(spec: config.ModelSpec, tokenizer):
         )
         model.enable_input_require_grads()
     else:
-        model = AutoModelForCausalLM.from_pretrained(spec.base_id)
+        # Only pass dtype when the spec asks for one, so the GPT-2 arm loads exactly
+        # as it always has.
+        kwargs = {"dtype": getattr(torch, spec.base_dtype)} if spec.base_dtype else {}
+        model = AutoModelForCausalLM.from_pretrained(spec.base_id, **kwargs)
+        if spec.gradient_checkpointing:
+            # The base is frozen, so nothing before the first adapter needs a gradient;
+            # with checkpointing on, backward then has no graph to recompute through.
+            # The 4-bit path gets this from prepare_model_for_kbit_training.
+            model.enable_input_require_grads()
 
     model.config.pad_token_id = tokenizer.pad_token_id
     model = get_peft_model(model, lora_config(spec))
+    if spec.base_dtype:
+        # Trainable weights must be fp32 even when the frozen base is fp16: the grad
+        # scaler refuses to unscale fp16 gradients, and fp16 adapter updates underflow.
+        for param in model.parameters():
+            if param.requires_grad:
+                param.data = param.data.float()
     model.config.use_cache = False  # incompatible with gradient checkpointing
     return model
 
