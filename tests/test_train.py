@@ -6,7 +6,7 @@ from medqa import config, train
 
 
 def test_profile_mode_trains_fixed_steps_and_saves_nothing(tmp_path):
-    args = train.build_training_args(config.GPT2, 1.0, tmp_path, profile_steps=20)
+    args = train.build_training_args(config.QWEN_LORA, 1.0, tmp_path, profile_steps=20)
     assert args.max_steps == 20
     assert args.eval_strategy == "no"
     assert args.save_strategy == "no"
@@ -14,7 +14,7 @@ def test_profile_mode_trains_fixed_steps_and_saves_nothing(tmp_path):
 
 
 def test_normal_mode_still_evaluates_and_keeps_the_best_checkpoint(tmp_path):
-    args = train.build_training_args(config.GPT2, 1.0, tmp_path)
+    args = train.build_training_args(config.QWEN_LORA, 1.0, tmp_path)
     assert args.eval_strategy == "steps"
     assert args.load_best_model_at_end is True
     assert args.metric_for_best_model == "eval_loss"
@@ -22,14 +22,14 @@ def test_normal_mode_still_evaluates_and_keeps_the_best_checkpoint(tmp_path):
 
 def test_record_cost_merges_runs(tmp_path):
     path = tmp_path / "training_cost.json"
-    train.record_cost("tinyllama-qlora-profile", {"peak_gpu_memory_gb": 3.1}, path)
-    train.record_cost("tinyllama-lora-profile", {"peak_gpu_memory_gb": 5.2}, path)
-    train.record_cost("tinyllama-qlora-profile", {"peak_gpu_memory_gb": 3.0}, path)
+    train.record_cost("qwen-qlora-profile", {"peak_gpu_memory_gb": 3.1}, path)
+    train.record_cost("qwen-lora-profile", {"peak_gpu_memory_gb": 5.2}, path)
+    train.record_cost("qwen-qlora-profile", {"peak_gpu_memory_gb": 3.0}, path)
 
     costs = json.loads(path.read_text())
     assert costs == {
-        "tinyllama-lora-profile": {"peak_gpu_memory_gb": 5.2},
-        "tinyllama-qlora-profile": {"peak_gpu_memory_gb": 3.0},
+        "qwen-lora-profile": {"peak_gpu_memory_gb": 5.2},
+        "qwen-qlora-profile": {"peak_gpu_memory_gb": 3.0},
     }
 
 

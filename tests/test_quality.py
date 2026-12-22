@@ -146,15 +146,6 @@ def _zeros() -> dict:
 
 
 # ── generation post-processing ─────────────────────────────────────────
-def test_trim_continuation_cuts_a_hallucinated_next_turn():
-    text = f"Low iron.\n\n{config.INSTRUCTION_MARKER}What is asthma?"
-    assert quality.trim_continuation(text) == "Low iron."
-
-
-def test_trim_continuation_leaves_a_clean_answer_alone():
-    assert quality.trim_continuation("  Low iron levels.  ") == "Low iron levels."
-
-
 def test_score_one_reports_every_per_example_field():
     scores = quality.score_one("low iron", "anemia is low iron")
     assert set(scores) == {
@@ -171,7 +162,7 @@ def test_score_one_reports_every_per_example_field():
 def test_write_generations_is_one_json_object_per_line(tmp_path):
     """The jsonl is the evidence a human reads — it must survive round-tripping."""
     records = [{"question": "q1", "prediction": "p1"}, {"question": "q2", "prediction": "p2"}]
-    path = quality.write_generations("gpt2-lora", records, tmp_path)
+    path = quality.write_generations("qwen-lora", records, tmp_path)
 
     parsed = [json.loads(line) for line in path.read_text().splitlines()]
     assert parsed == records
@@ -183,7 +174,7 @@ def _metrics_file(tmp_path):
     path.write_text(
         json.dumps(
             {
-                "gpt2-lora": {
+                "qwen-lora": {
                     "bits_per_byte": 0.5970,
                     "quality": {
                         "rouge_l_f1": 0.1234,
@@ -195,7 +186,7 @@ def _metrics_file(tmp_path):
                     },
                 },
                 # scored for likelihood but never generated from — must be skipped
-                "gpt2-base": {"bits_per_byte": 0.8049},
+                "qwen-base": {"bits_per_byte": 0.8049},
             }
         )
     )
@@ -204,13 +195,13 @@ def _metrics_file(tmp_path):
 
 def test_quality_table_skips_arms_with_no_generations(tmp_path):
     table = quality.quality_table(_metrics_file(tmp_path))
-    assert "gpt2-lora" in table and "gpt2-base" not in table
+    assert "qwen-lora" in table and "qwen-base" not in table
     assert "0.1234" in table
 
 
 def test_markdown_table_renders_the_measured_numbers(tmp_path):
     table = quality.markdown_table(_metrics_file(tmp_path))
-    assert "| `gpt2-lora` |" in table
+    assert "| `qwen-lora` |" in table
     assert "0.1234" in table and "0.4567" in table
     assert table.count("|") > 10
 

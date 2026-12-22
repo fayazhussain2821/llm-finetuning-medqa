@@ -109,16 +109,16 @@ def test_paired_reduction_refuses_mismatched_eval_sets(tmp_path):
 # ── seed spread ────────────────────────────────────────────────────────
 def test_seed_spread_refuses_to_report_from_a_single_run(tmp_path):
     """One run is not a spread, and must not be dressed up as one."""
-    _write(tmp_path, "gpt2-lora", [1.0] * 10, [10] * 10)
-    result = variance.seed_spread(["gpt2-lora"], directory=tmp_path)
+    _write(tmp_path, "qwen-lora", [1.0] * 10, [10] * 10)
+    result = variance.seed_spread(["qwen-lora"], directory=tmp_path)
     assert result["measured"] is False
     assert "stdev" not in result
 
 
 def test_seed_spread_reports_across_runs(tmp_path):
-    _write(tmp_path, "gpt2-lora", [1.0] * 10, [10] * 10)
-    _write(tmp_path, "gpt2-lora-s43", [2.0] * 10, [10] * 10)
-    result = variance.seed_spread(["gpt2-lora", "gpt2-lora-s43"], directory=tmp_path)
+    _write(tmp_path, "qwen-lora", [1.0] * 10, [10] * 10)
+    _write(tmp_path, "qwen-lora-s43", [2.0] * 10, [10] * 10)
+    result = variance.seed_spread(["qwen-lora", "qwen-lora-s43"], directory=tmp_path)
     assert result["measured"] is True and result["n_runs"] == 2
     assert result["stdev"] > 0
     assert result["max"] > result["min"]
@@ -132,14 +132,14 @@ def test_tables_without_any_scores(tmp_path):
 
 def test_markdown_table_flags_a_comparison_that_does_not_survive(tmp_path):
     rows = [1.0, 4.0] * 50
-    _write(tmp_path, "gpt2-lora", rows, [10] * 100)
-    _write(tmp_path, "gpt2-base", rows, [10] * 100)
+    _write(tmp_path, "qwen-lora", rows, [10] * 100)
+    _write(tmp_path, "qwen-base", rows, [10] * 100)
     table = variance.markdown_table(tmp_path)
-    assert "| `gpt2-base` → `gpt2-lora` |" in table
+    assert "| `qwen-base` → `qwen-lora` |" in table
     assert "**no**" in table
 
 
 def test_text_table_separates_sampling_noise_from_seed_noise(tmp_path):
     """The two are not substitutes, and the report must not let them blur."""
-    _write(tmp_path, "gpt2-lora", [1.0] * 20, [10] * 20)
+    _write(tmp_path, "qwen-lora", [1.0] * 20, [10] * 20)
     assert "seed" in variance.text_table(tmp_path)

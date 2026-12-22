@@ -1,7 +1,7 @@
 """Answer quality — what the model actually *writes*, not how likely the truth was.
 
-    python -m medqa.quality --model gpt2                   # fine-tuned adapter
-    python -m medqa.quality --model tinyllama --base       # control: no fine-tuning
+    python -m medqa.quality --model qwen-lora              # fine-tuned adapter
+    python -m medqa.quality --model qwen-lora --base       # control: no fine-tuning
     python -m medqa.quality --table                        # read metrics.json, print
 
 `evaluate.py` measures bits-per-byte: how much probability mass an arm puts on the
@@ -153,28 +153,11 @@ def aggregate(scored: list[dict]) -> dict[str, float]:
     }
 
 
-def trim_continuation(text: str) -> str:
-    """Cut a hallucinated next turn off the end of a generation.
-
-    Instruction-tuned-by-us models happily roll on into `### Instruction:` and
-    invent the user's next question; leaving that in would score the model's
-    imagination against this answer. Applied identically to every arm, so it
-    cannot flatter one of them.
-    """
-    for marker in (config.INSTRUCTION_MARKER, config.RESPONSE_MARKER):
-        head = marker.rstrip("\n")
-        index = text.find(head)
-        if index != -1:
-            text = text[:index]
-    return text.strip()
-
-
 @torch.no_grad()
 def generate_answers(
     model,
     tokenizer,
     dataset,
-    spec: config.ModelSpec,
     preset: models.GenerationPreset = models.GREEDY,
 ) -> list[dict]:
     """Ask each held-out question and keep what comes back.
@@ -188,7 +171,7 @@ def generate_answers(
     records = []
 
     for i, ex in enumerate(dataset):
-        prompt = models.build_prompt(ex["question"], spec, tokenizer)
+        prompt = models.build_prompt(ex["question"], tokenizer)
         ids = tokenizer(prompt, truncation=True, max_length=max_prompt, return_tensors="pt")
         ids = {k: v.to(device) for k, v in ids.items()}
 
@@ -199,9 +182,7 @@ def generate_answers(
             eos_token_id=tokenizer.eos_token_id,
         )
         new_tokens = out[0][ids["input_ids"].shape[1] :]  # drop the echoed prompt
-        prediction = trim_continuation(
-            tokenizer.decode(new_tokens, skip_special_tokens=True).strip()
-        )
+        prediction = tokenizer.decode(new_tokens, skip_special_tokens=True).strip()
 
         records.append(
             {
@@ -232,17 +213,22 @@ def measure_quality(
     adapter: str | Path | None = None,
     limit: int = config.QUALITY_N,
     max_new_tokens: int = config.QUALITY_MAX_NEW_TOKENS,
+    seed: int | None = None,
 ) -> tuple[str, dict]:
     """Generate for one arm, score it, and return the corpus numbers."""
     spec = config.get_spec(model_key)
     tokenizer = data.get_tokenizer(spec.base_id)
     eval_ds = data.held_out(limit)
 
+    if seed is not None and adapter is None and not base:
+        adapter = spec.seeded_output_dir(seed)
     run_name, model = models.load_arm(spec, base=base, adapter=adapter)
+    if seed is not None:
+        run_name = spec.seeded_run_name(seed, base=base)
     preset = models.GenerationPreset(max_new_tokens=max_new_tokens, do_sample=False)
 
     print(f"generating {len(eval_ds)} answers for {run_name} (greedy, ≤{max_new_tokens} tokens)")
-    records = generate_answers(model, tokenizer, eval_ds, spec, preset)
+    records = generate_answers(model, tokenizer, eval_ds, preset)
 
     path = write_generations(run_name, records)
     print(f"wrote {len(records)} generations → {path}")
@@ -267,7 +253,7 @@ def _quality_runs(path: Path = config.METRICS_PATH) -> dict[str, dict]:
 def quality_table(path: Path = config.METRICS_PATH) -> str:
     runs = _quality_runs(path)
     if not runs:
-        return f"no answer-quality runs yet — `python -m medqa.quality --model gpt2` ({path})"
+        return f"no answer-quality runs yet — `python -m medqa.quality --model qwen-lora` ({path})"
 
     header = f"{'run':<20}{'ROUGE-L':>10}{'tok-F1':>9}{'rep-4g':>9}{'len':>8}{'n':>6}"
     lines = [header, "-" * len(header)]
@@ -308,6 +294,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument(
         "--limit", type=int, default=config.QUALITY_N, help="held-out rows to generate for"
     )
+    parser.add_argument("--seed", type=int, help="use the run trained with this seed")
     parser.add_argument("--max-new-tokens", type=int, default=config.QUALITY_MAX_NEW_TOKENS)
     parser.add_argument("--table", action="store_true", help="print what has been measured")
     parser.add_argument("--markdown", action="store_true", help="render the table for the README")
@@ -320,6 +307,7 @@ def main(argv: list[str] | None = None) -> None:
             adapter=args.adapter,
             limit=args.limit,
             max_new_tokens=args.max_new_tokens,
+            seed=args.seed,
         )
         # merge, never replace: bits-per-byte for this arm lives in the same entry
         evaluate.update_metrics(run_name, {"quality": summary})

@@ -1,22 +1,12 @@
-"""Held-out evaluation → `outputs/metrics.json`. Never retype a number a program produced.
+"""Score a model on the test questions → `outputs/metrics.json`.
 
-    python -m medqa.evaluate --model gpt2                  # fine-tuned adapter
-    python -m medqa.evaluate --model tinyllama --base      # control: no fine-tuning
-    python -m medqa.evaluate --table                       # read metrics.json, print
+    python -m medqa.evaluate --model qwen-lora --base     # the model before training
+    python -m medqa.evaluate --model qwen-lora
+    python -m medqa.evaluate --model qwen-qlora --seed 43
+    python -m medqa.evaluate --table                      # print what was measured
 
-Cell 30 of `Training.ipynb` hardcoded ``gpt2_ppl, tiny_ppl = 5.99, 2.80``. Change a
-hyperparameter, re-run, and it reports the old numbers with total confidence. Every
-number here is computed and persisted; the comparison table only ever reads the file.
-
-**Why bits-per-byte and not just perplexity.** Perplexity is per *token*, and the two
-models use different tokenizers — GPT-2 byte-level BPE over 50257 pieces, TinyLlama
-SentencePiece over 32000. The denominators are not the same unit, so "5.99 → 2.80"
-compares two quantities that were never on one scale. Bits-per-byte normalises by
-UTF-8 bytes of the *same* reference answers, which is identical across tokenizers.
-
-Scoring is restricted to the answer span. The prompt differs by arm (instruction
-template vs chat template); including it would let the template, not the model,
-move the metric.
+The score is bits per byte: how surprised the model is by the correct answer, divided by
+the length of the answer. Lower is better. Only the answer counts, not the question.
 """
 
 from __future__ import annotations
@@ -34,17 +24,16 @@ from medqa import config, data, models
 LN2 = math.log(2.0)
 
 
-def _prompt_and_full_text(ex: dict, spec: config.ModelSpec, tokenizer) -> tuple[str, str]:
+def _prompt_and_full_text(ex: dict, tokenizer) -> tuple[str, str]:
     """The prompt, and the prompt+answer it must be a prefix of."""
-    question = ex["question"].strip()
-    prompt = models.build_prompt(question, spec, tokenizer)
-    if spec.prompt_style == "chat":
-        both = [
-            {"role": "user", "content": question},
-            {"role": "assistant", "content": ex["answer"]},
-        ]
-        return prompt, tokenizer.apply_chat_template(both, tokenize=False)
-    return prompt, prompt + ex["answer"]
+    both = [
+        {"role": "user", "content": ex["question"].strip()},
+        {"role": "assistant", "content": ex["answer"]},
+    ]
+    return (
+        models.build_prompt(ex["question"], tokenizer),
+        tokenizer.apply_chat_template(both, tokenize=False),
+    )
 
 
 def _prompt_token_count(prompt_ids: list[int], full_ids: list[int]) -> int:
@@ -62,9 +51,8 @@ def _prompt_token_count(prompt_ids: list[int], full_ids: list[int]) -> int:
 def context_window(model, default: int = config.MAX_LEN) -> int:
     """The model's real position limit, so truncation never overruns it.
 
-    MAX_LEN is tuned to GPT-2's 1024; feeding that to a model with a shorter
-    window indexes past its position embeddings and raises deep inside the
-    forward pass rather than saying what went wrong.
+    Feeding a model more than its window raises deep inside the forward pass
+    rather than saying what went wrong.
     """
     cfg = getattr(model, "config", None)
     limit = getattr(cfg, "max_position_embeddings", None) or getattr(cfg, "n_positions", None)
@@ -72,7 +60,7 @@ def context_window(model, default: int = config.MAX_LEN) -> int:
 
 
 @torch.no_grad()
-def score_dataset(model, tokenizer, dataset, spec: config.ModelSpec) -> dict[str, float]:
+def score_dataset(model, tokenizer, dataset) -> dict[str, float]:
     """Sum answer-token NLL and answer bytes over the held-out set."""
     device = next(model.parameters()).device
     max_len = context_window(model)
@@ -86,7 +74,7 @@ def score_dataset(model, tokenizer, dataset, spec: config.ModelSpec) -> dict[str
     per_example_bytes: list[int] = []
 
     for ex in dataset:
-        prompt_text, full_text = _prompt_and_full_text(ex, spec, tokenizer)
+        prompt_text, full_text = _prompt_and_full_text(ex, tokenizer)
         full_ids = tokenizer(full_text, truncation=True, max_length=max_len)["input_ids"]
         prompt_ids = tokenizer(prompt_text, add_special_tokens=True)["input_ids"]
         n_prompt = _prompt_token_count(prompt_ids, full_ids)
@@ -146,7 +134,7 @@ def evaluate_model(
 ) -> tuple[str, dict]:
     """Score one arm. `base=True` gives the untrained control condition.
 
-    `seed` selects a Phase 6.4 variance run: it resolves that run's adapter and
+    `seed` selects one training run: it resolves that run's adapter and
     files the result under its own name, so bracketing the published number never
     overwrites it.
     """
@@ -161,12 +149,12 @@ def evaluate_model(
     if seed is not None:
         run_name = spec.seeded_run_name(seed, base=base)
 
-    metrics = score_dataset(model, tokenizer, eval_ds, spec)
+    metrics = score_dataset(model, tokenizer, eval_ds)
     write_per_example(run_name, metrics.pop("per_example"))
     metrics.update(
         {
             # `model` groups an arm with its base-model control; `spec` says which recipe
-            "model": spec.arm_family,
+            "model": spec.family,
             "spec": spec.key,
             "base_id": spec.base_id,
             "fine_tuned": not base,
@@ -208,8 +196,8 @@ def update_metrics(run_name: str, patch: dict, path: Path = config.METRICS_PATH)
 def write_metrics(run_name: str, metrics: dict, path: Path = config.METRICS_PATH) -> None:
     """Record one arm's likelihood numbers in metrics.json.
 
-    Merges rather than replaces, on two levels. Evaluating TinyLlama must not
-    erase GPT-2; and re-running the likelihood pass must not erase the *answer
+    Merges rather than replaces, on two levels. Scoring one
+    setup must not erase another; and re-running the likelihood pass must not erase the *answer
     quality* measured separately for the same arm (`quality.py`), which is
     expensive to reproduce and lives in the same entry. Every field this function
     computes is overwritten, so a rerun still supersedes stale numbers.
@@ -220,7 +208,7 @@ def write_metrics(run_name: str, metrics: dict, path: Path = config.METRICS_PATH
 def _arms_with_controls(runs: dict) -> list[tuple[str, dict, dict | None]]:
     """Every published fine-tuned run, paired with its family's `<family>-base` control.
 
-    One line per fine-tuned run, not per model: `tinyllama-lora` and `tinyllama-qlora`
+    One line per fine-tuned run, not per model: `qwen-lora` and `qwen-qlora`
     share a base model and a control, and each needs its own improvement figure.
     Seeded variance runs are left out — they bracket a published run, they are not one.
     """
@@ -236,7 +224,7 @@ def _arms_with_controls(runs: dict) -> list[tuple[str, dict, dict | None]]:
 def comparison_table(path: Path = config.METRICS_PATH) -> str:
     """Render whatever has actually been measured. No number is typed in here."""
     if not path.exists():
-        return f"no metrics yet — run `python -m medqa.evaluate --model gpt2` first ({path})"
+        return f"no metrics yet — run `python -m medqa.evaluate --model qwen-lora` first ({path})"
     runs = json.loads(path.read_text())
 
     header = f"{'run':<20}{'bits/byte':>12}{'perplexity':>13}{'n':>8}"
@@ -258,7 +246,6 @@ def comparison_table(path: Path = config.METRICS_PATH) -> str:
                 f"{name}: no `--base` control measured yet — improvement is unattributable"
             )
 
-    lines.append("\nCompare bits/byte across models; perplexity only within one tokenizer.")
     return "\n".join(lines)
 
 
@@ -302,9 +289,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--base", action="store_true", help="score the base model (control)")
     parser.add_argument("--adapter", help="local dir or Hub repo id; defaults to outputs/ then Hub")
     parser.add_argument("--limit", type=int, help="score only N eval rows (smoke test)")
-    parser.add_argument(
-        "--seed", type=int, help="score a Phase 6.4 variance run trained with this seed"
-    )
+    parser.add_argument("--seed", type=int, help="score the run trained with this seed")
     parser.add_argument("--table", action="store_true", help="print metrics.json and exit")
     parser.add_argument("--markdown", action="store_true", help="render the table for the README")
     args = parser.parse_args(argv)

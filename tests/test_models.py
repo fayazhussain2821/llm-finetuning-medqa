@@ -30,20 +30,19 @@ def test_all_presets_penalise_repetition():
     assert all(p.repetition_penalty == 1.15 for p in models.PRESETS.values())
 
 
-def test_lora_config_targets_the_right_modules():
-    assert models.lora_config(config.GPT2).target_modules == {"c_attn", "c_proj"}
-    assert models.lora_config(config.TINYLLAMA).target_modules == {
-        "q_proj",
-        "k_proj",
-        "v_proj",
-        "o_proj",
-    }
+def test_lora_config_is_the_same_for_both_methods():
+    lora, qlora = models.lora_config(config.QWEN_LORA), models.lora_config(config.QWEN_QLORA)
+    assert (lora.r, lora.lora_alpha, lora.target_modules) == (
+        qlora.r,
+        qlora.lora_alpha,
+        qlora.target_modules,
+    )
 
 
-def test_lora_hyperparams_shared_across_arms():
-    """r and alpha must match, or the comparison confounds rank with method."""
-    gpt2_cfg, tiny_cfg = models.lora_config(config.GPT2), models.lora_config(config.TINYLLAMA)
-    assert (gpt2_cfg.r, gpt2_cfg.lora_alpha) == (tiny_cfg.r, tiny_cfg.lora_alpha)
+def test_qlora_model_is_not_scored_without_a_gpu():
+    """It was trained on a 4-bit base; a 16-bit base would be a different model."""
+    with pytest.raises(RuntimeError, match="CUDA"):
+        models.load_arm(config.QWEN_QLORA, device="cpu")
 
 
 def test_best_device_is_a_known_backend():
@@ -55,14 +54,3 @@ def test_cpu_stays_fp32():
     import torch
 
     assert models.default_dtype("cpu") is torch.float32
-
-
-@pytest.mark.network
-def test_domain_chat_model_builds_instruct_prompt():
-    """Prompt construction against a real tokenizer. Needs the Hub."""
-    from transformers import AutoTokenizer
-
-    tok = AutoTokenizer.from_pretrained("hf-internal-testing/tiny-random-gpt2")
-    obj = models.DomainChatModel.__new__(models.DomainChatModel)
-    obj.spec, obj.tokenizer = config.GPT2, tok
-    assert obj.build_prompt("  Why?  ") == config.PROMPT_TEMPLATE.format(q="Why?")
