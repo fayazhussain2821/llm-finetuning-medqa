@@ -96,6 +96,17 @@ python -m medqa.summary                 # the results table
 pytest                                  # tests, no GPU needed
 ```
 
+## Try it yourself
+
+```bash
+pip install -e ".[app]"
+python app/demo.py
+```
+
+This opens a page with the untrained, LoRA and QLoRA model side by side. You can go through 200 test
+questions next to the correct answers, or type your own question. Your own questions need a download
+of about 3 GB the first time.
+
 ## Files
 
 | File | What it does |
@@ -108,6 +119,7 @@ pytest                                  # tests, no GPU needed
 | `src/medqa/variance.py`, `summary.py` | Ranges and the results table |
 | `src/medqa/review.py` | Blind rating of answers by hand |
 | `src/medqa/run_all.py` | Runs all steps and skips finished ones |
+| `app/demo.py` | The page that compares the answers |
 
 ## Limits
 
