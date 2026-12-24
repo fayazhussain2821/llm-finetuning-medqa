@@ -62,6 +62,27 @@ The 95% ranges come from resampling the test questions 10,000 times.
 | `qwen-qlora-seed44` → `qwen-lora-seed44` | 2.3% | [2.2%, 2.4%] | yes |
 <!-- VARIANCE:END -->
 
+## What the scores do not show
+
+I also asked the models my own questions, side by side. "Velmora syndrome" does not exist: I asked
+about an invented disease. **The untrained model said so. Both trained models treated it as real.**
+
+![The untrained model says the disease does not exist; the LoRA and QLoRA models list resources for it](docs/invented-disease.png)
+
+Asked about cystic fibrosis, all three name the right gene (CFTR). But LoRA gets the name of the
+protein wrong ("cilia-forming" instead of "cystic fibrosis"), and QLoRA adds that it moves fats.
+
+<details>
+<summary>Show the cystic fibrosis answers</summary>
+
+![Answers of the three models to the question: What causes cystic fibrosis?](docs/cystic-fibrosis.png)
+
+</details>
+
+The training data only has questions with an answer, so the models probably never learned to say
+"I don't know". These are single examples, not a measurement. They ran on a Mac, where the QLoRA
+adapter uses the 16-bit model.
+
 ## The experiment
 
 | | LoRA | QLoRA |
