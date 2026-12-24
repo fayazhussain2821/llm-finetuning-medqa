@@ -1,12 +1,6 @@
-"""Model loading and generation — the single copy of `DomainChatModel`.
+"""Model loading and generation.
 
-The class existed in **two** notebooks and had already drifted: training used
-sampling at 256 new tokens, the demo used greedy at 80. Same class name, different
-behaviour, so the demo never showed what the evaluation measured.
-
-The fix is not "pick one" — it is to make the choice explicit. Decoding is now a
-named `GenerationPreset`, so evaluation and the demo can share settings or differ
-*on purpose*, visibly, in one place.
+Decoding is a named `GenerationPreset`, so the evaluation and the demo use the same settings.
 """
 
 from __future__ import annotations
@@ -45,9 +39,8 @@ GREEDY = GenerationPreset(max_new_tokens=256, do_sample=False)
 #: Mild diversity. Use when showing off qualitative range, never for metrics.
 SAMPLED = GenerationPreset(max_new_tokens=256, do_sample=True, temperature=0.7, top_p=0.9)
 
-#: The demo answers interactively, so it trades length for latency — but stays
-#: greedy, so what a visitor sees is what the evaluation measured.
-DEMO = GenerationPreset(max_new_tokens=160, do_sample=False)
+#: What the demo uses: the same settings as the measured answers.
+DEMO = GenerationPreset(max_new_tokens=config.QUALITY_MAX_NEW_TOKENS, do_sample=False)
 
 PRESETS: dict[str, GenerationPreset] = {"greedy": GREEDY, "sampled": SAMPLED, "demo": DEMO}
 
@@ -197,61 +190,48 @@ def load_arm(
 
 
 # ── inference ──────────────────────────────────────────────────────────
-class DomainChatModel:
-    """A base model plus a trained LoRA adapter, ready to answer questions.
+class ChatModels:
+    """The untrained, LoRA and QLoRA model together, for asking all three one question.
 
-    `adapter` may be a local directory or a Hub repo id — `from_pretrained`
-    resolves both, so nothing here needs a Drive mount.
+    Without CUDA there is no 4-bit, so there all three share one 16-bit base in memory and
+    the QLoRA adapter runs on a base it was not trained on: good enough to try, not to measure.
     """
 
-    def __init__(
-        self,
-        spec: config.ModelSpec,
-        adapter: str | Path | None = None,
-        preset: GenerationPreset = GREEDY,
-        device: str | None = None,
-    ):
-        self.spec = spec
+    def __init__(self, preset: GenerationPreset = DEMO, device: str | None = None):
+        lora, qlora = config.QWEN_LORA, config.QWEN_QLORA
         self.preset = preset
-        self.device = device or best_device()
-        adapter = str(adapter if adapter is not None else spec.hub_repo)
-
-        self.tokenizer = AutoTokenizer.from_pretrained(adapter)
-        if self.tokenizer.pad_token is None:
-            self.tokenizer.pad_token = self.tokenizer.eos_token
-        self.tokenizer.padding_side = "left"  # generation: pad on the left
-
-        # 4-bit needs CUDA; on a Mac or CPU box, fall back to full precision so
-        # the demo still runs instead of raising deep inside bitsandbytes.
-        use_4bit = spec.load_in_4bit and self.device == "cuda"
-        if use_4bit:
-            base = AutoModelForCausalLM.from_pretrained(
-                spec.base_id,
-                quantization_config=quantization_config(),
-                device_map="auto",
-                dtype=torch.float16,
+        self.tokenizer = AutoTokenizer.from_pretrained(resolve_adapter(lora))
+        self.model = PeftModel.from_pretrained(
+            load_base_model(lora, device), resolve_adapter(lora), adapter_name=lora.key
+        )
+        if next(self.model.parameters()).device.type == "cuda":
+            self.qlora_model = PeftModel.from_pretrained(
+                load_base_model(qlora, device, in_4bit=True),
+                resolve_adapter(qlora),
+                adapter_name=qlora.key,
             )
         else:
-            base = AutoModelForCausalLM.from_pretrained(
-                spec.base_id, dtype=default_dtype(self.device)
-            ).to(self.device)
-
-        self.model = PeftModel.from_pretrained(base, adapter)
+            self.model.load_adapter(resolve_adapter(qlora), adapter_name=qlora.key)
+            self.qlora_model = self.model
         self.model.eval()
-        self.model.config.use_cache = True  # KV cache back on for fast generation
-
-    def build_prompt(self, question: str) -> str:
-        return build_prompt(question, self.tokenizer)
+        self.qlora_model.eval()
 
     @torch.no_grad()
-    def generate(self, question: str, preset: GenerationPreset | None = None) -> str:
-        preset = preset or self.preset
-        inputs = self.tokenizer(self.build_prompt(question), return_tensors="pt").to(
-            self.model.device
-        )
-        out = self.model.generate(
+    def generate(self, arm: str, question: str) -> str:
+        """`arm` is `qwen-base`, `qwen-lora` or `qwen-qlora`."""
+        model = self.qlora_model if arm == config.QWEN_QLORA.key else self.model
+        if arm.endswith("-base"):
+            with model.disable_adapter():
+                return self._answer(model, question)
+        model.set_adapter(arm)
+        return self._answer(model, question)
+
+    def _answer(self, model, question: str) -> str:
+        prompt = build_prompt(question, self.tokenizer)
+        inputs = self.tokenizer(prompt, return_tensors="pt").to(model.device)
+        out = model.generate(
             **inputs,
-            **preset.to_kwargs(),
+            **self.preset.to_kwargs(),
             pad_token_id=self.tokenizer.pad_token_id,
             eos_token_id=self.tokenizer.eos_token_id,
         )
