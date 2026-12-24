@@ -1,0 +1,50 @@
+{
+  "qwen-lora": {
+    "gpu": "Tesla T4",
+    "model_footprint_gb": 2.892,
+    "optimizer_steps": 905,
+    "peak_gpu_memory_gb": 6.594,
+    "train_runtime_s": 4503.9,
+    "train_samples_per_second": 3.212
+  },
+  "qwen-lora-seed43": {
+    "gpu": "Tesla T4",
+    "model_footprint_gb": 2.892,
+    "optimizer_steps": 905,
+    "peak_gpu_memory_gb": 6.594,
+    "train_runtime_s": 5099.8,
+    "train_samples_per_second": 2.837
+  },
+  "qwen-lora-seed44": {
+    "gpu": "Tesla T4",
+    "model_footprint_gb": 2.892,
+    "optimizer_steps": 905,
+    "peak_gpu_memory_gb": 6.594,
+    "train_runtime_s": 4337.2,
+    "train_samples_per_second": 3.336
+  },
+  "qwen-qlora": {
+    "gpu": "Tesla T4",
+    "model_footprint_gb": 1.496,
+    "optimizer_steps": 905,
+    "peak_gpu_memory_gb": 5.391,
+    "train_runtime_s": 7993.8,
+    "train_samples_per_second": 1.81
+  },
+  "qwen-qlora-seed43": {
+    "gpu": "Tesla T4",
+    "model_footprint_gb": 1.496,
+    "optimizer_steps": 905,
+    "peak_gpu_memory_gb": 5.392,
+    "train_runtime_s": 8924.3,
+    "train_samples_per_second": 1.621
+  },
+  "qwen-qlora-seed44": {
+    "gpu": "Tesla T4",
+    "model_footprint_gb": 1.496,
+    "optimizer_steps": 905,
+    "peak_gpu_memory_gb": 5.391,
+    "train_runtime_s": 7819.8,
+    "train_samples_per_second": 1.85
+  }
+}

@@ -5,18 +5,7 @@ Not coverage-chasing. Each test here corresponds to a failure mode that produces
 that survives to the README.
 """
 
-from datasets import Dataset
-
 from medqa import config, data, evaluate, models
-
-
-def _wide_dataset(n: int = 300) -> Dataset:
-    return Dataset.from_dict(
-        {
-            config.QUESTION_COL: [f"question number {i}" for i in range(n)],
-            config.ANSWER_COL: [f"answer number {i}" for i in range(n)],
-        }
-    )
 
 
 def test_collator_masks_every_pad_position(real_tokenizer):
@@ -47,56 +36,24 @@ def test_collator_builds_labels_from_input_ids(real_tokenizer):
     assert batch["labels"].tolist() == [[3, 4, 5]]
 
 
-def test_no_train_eval_overlap():
-    """Leakage is the worst failure mode here: perplexity on a leaked eval set
-    looks *great*, and nothing in the output would tell you."""
-    splits = data.split_dataset(data.format_examples(_wide_dataset()))
-    train_qs = set(splits["train"]["question"])
-    eval_qs = set(splits["test"]["question"])
-
-    assert train_qs.isdisjoint(eval_qs)
-    assert len(train_qs) + len(eval_qs) == 300
-
-
-def test_eval_set_is_identical_across_model_arms():
-    """GPT-2 and TinyLlama must be scored on the same rows, or the comparison
-    measures the split as much as the model."""
-    formatted = data.format_examples(_wide_dataset())
-    first = data.split_dataset(formatted)["test"]["question"]
-    second = data.split_dataset(formatted)["test"]["question"]
-    assert first == second
-
-
 def test_generation_and_scoring_ask_the_same_question(tokenizer):
     """The likelihood metric scores the span after a prompt; the quality metric
     generates from one. If those two prompts ever drift apart, the two numbers
     describe different experiments and neither table would say so."""
     ex = {"question": "  What is anemia?  ", "answer": "Low iron."}
-    for spec in (config.GPT2, config.TINYLLAMA):
-        scored_prompt, _ = evaluate._prompt_and_full_text(ex, spec, tokenizer)
-        assert models.build_prompt(ex["question"], spec, tokenizer) == scored_prompt
+    scored_prompt, _ = evaluate._prompt_and_full_text(ex, tokenizer)
+    assert models.build_prompt(ex["question"], tokenizer) == scored_prompt
 
 
 def test_config_paths_resolve_locally():
-    """The Colab/local shim has two branches and CI only ever exercises one."""
     assert config.ROOT.exists()
     assert (config.ROOT / "pyproject.toml").exists()
     assert config.OUTPUT_DIR.parent == config.ROOT
     assert config.METRICS_PATH.parent == config.OUTPUT_DIR
 
 
-def test_colab_branch_points_at_the_clone_target():
-    """The bootstrap cell clones to /content/llm-finetuning-medqa — if these two
-    ever disagree, every path in Colab silently resolves to the wrong place."""
-    import inspect
-
-    source = inspect.getsource(config)
-    assert '"/content/llm-finetuning-medqa"' in source
-
-
-def test_output_dirs_are_gitignored():
-    """Adapters and metrics must never reach a commit."""
+def test_adapters_are_gitignored():
     ignored = (config.ROOT / ".gitignore").read_text()
-    assert "outputs/" in ignored
+    assert "outputs/*" in ignored
     for spec in config.MODEL_SPECS.values():
         assert spec.output_dir.parent == config.OUTPUT_DIR

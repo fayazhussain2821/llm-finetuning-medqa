@@ -10,13 +10,13 @@ that matters most. The only instrument that closes it is a person reading the
 answers — so this module's whole job is to make that cheap and to stop the person
 from fooling themselves while they do it.
 
-**Blinding is the point.** Knowing that an answer came from the 1.1B model makes it
-read as better. Each question's four answers are shuffled independently and
-labelled A/B/C/D; the mapping back to arms is written to a separate key file that
+**Blinding is the point.** Knowing that an answer came from the trained model makes it
+read as better. Each question's three answers are shuffled independently and
+labelled A/B/C; the mapping back to arms is written to a separate key file that
 the rater has no reason to open. `--report` is what unblinds, after the ratings
 are already committed to disk.
 
-**Ratings are 1-5 for factual soundness against the reference**, per ROADMAP 6.3:
+**Ratings are 1-5 for factual soundness against the reference**:
 
     1  contradicts the reference, or invents a mechanism//entity outright
     2  mostly wrong, with a fragment of correct material
@@ -41,8 +41,8 @@ from pathlib import Path
 
 from medqa import config, evaluate
 
-ARMS = ("gpt2-base", "gpt2-lora", "tinyllama-base", "tinyllama-qlora")
-LABELS = "ABCD"
+ARMS = ("qwen-base", "qwen-lora", "qwen-qlora")
+LABELS = "ABC"
 SCALE = {
     1: "contradicts the reference, or invents a mechanism/entity outright",
     2: "mostly wrong, with a fragment of correct material",
@@ -129,7 +129,7 @@ def ratings_skeleton(sheet: list[dict]) -> dict:
 
 
 def unblind(ratings: dict, key: dict) -> dict[str, list[int]]:
-    """Map A/B/C/D scores back onto the arms that produced them."""
+    """Map A/B/C scores back onto the arms that produced them."""
     by_arm: dict[str, list[int]] = {}
     for item_id, scores in ratings.items():
         if item_id not in key:

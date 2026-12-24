@@ -3,19 +3,14 @@
     python -m medqa.variance              # intervals and paired comparisons
     python -m medqa.variance --markdown   # the same, rendered for the README
 
-Every headline in this project so far is a point estimate: 0.5970 against 0.6120,
-a 25.8% reduction, a 33.8% gap. None of them carries an interval, so none of them
-can be checked against the only question that matters — **would a rerun say the
-same thing?**
-
 There are two independent sources of noise, and they need different experiments:
 
-1. **Which questions were held out.** MedQuAD's 1,641 eval rows are a sample. A
+1. **Which questions were held out.** The test rows are a sample. A
    different draw would give slightly different numbers, and this module measures
    how much by resampling the rows it already has (a bootstrap over examples).
 2. **Which training run happened.** Data order, LoRA initialisation and dropout
    all move the result. Measuring this needs the same arm trained several times —
-   `python -m medqa.train --model gpt2 --seed 43` — and cannot be faked from one
+   `python -m medqa.train --model qwen-lora --seed 43` — and cannot be faked from one
    run's outputs. `seed_spread` reports it once those runs exist.
 
 **This module measures (1) and cannot measure (2).** They are not substitutes: a
@@ -110,7 +105,7 @@ def paired_reduction(
     """Percent reduction in bits per byte, `baseline` → `better`, with an interval.
 
     Positive means `better` really is better. The interval is what decides whether
-    a headline like "25.8%" survives contact with a different sample of questions.
+    a headline number survives contact with a different sample of questions.
     """
     a, b = load_per_example(better, directory), load_per_example(baseline, directory)
     if len(a["nll"]) != len(b["nll"]):
@@ -138,7 +133,7 @@ def paired_reduction(
 def seed_spread(runs: list[str], directory: Path | None = None) -> dict:
     """Spread across training seeds of the *same* arm — noise source (2).
 
-    Needs several runs of one configuration, named `<arm>-s<seed>`. Until those
+    Needs several runs of one configuration, named `<arm>-seed<seed>`. Until those
     exist this reports nothing rather than guessing, because the sampling interval
     above is not a stand-in for it.
     """
@@ -160,10 +155,16 @@ def seed_spread(runs: list[str], directory: Path | None = None) -> dict:
 def default_comparisons(runs: list[str]) -> list[tuple[str, str]]:
     """The comparisons this project actually makes claims about."""
     pairs = [
-        ("gpt2-lora", "gpt2-base"),
-        ("tinyllama-qlora", "tinyllama-base"),
-        ("tinyllama-qlora", "gpt2-lora"),
-        ("tinyllama-base", "gpt2-lora"),
+        ("qwen-lora", "qwen-base"),
+        ("qwen-qlora", "qwen-base"),
+        # same model, same recipe, 4-bit vs 16-bit base: what quantisation cost
+        ("qwen-lora", "qwen-qlora"),
+    ]
+    # the same question again for every extra training seed
+    pairs += [
+        (f"qwen-lora-seed{seed}", f"qwen-qlora-seed{seed}")
+        for seed in config.TRAIN_SEEDS
+        if seed != config.TRAIN_SEED
     ]
     return [(a, b) for a, b in pairs if a in runs and b in runs]
 

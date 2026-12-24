@@ -61,11 +61,16 @@ def best_device() -> str:
     return "cpu"
 
 
+def has_native_bf16() -> bool:
+    """False on a T4. PyTorch says True by default there, because it can emulate bf16."""
+    return torch.cuda.is_available() and torch.cuda.is_bf16_supported(including_emulation=False)
+
+
 def default_dtype(device: str | None = None) -> torch.dtype:
     """fp16 only where it is actually fast and safe; fp32 on CPU."""
     device = device or best_device()
     if device == "cuda":
-        return torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16
+        return torch.bfloat16 if has_native_bf16() else torch.float16
     if device == "mps":
         return torch.float16
     return torch.float32
@@ -108,29 +113,34 @@ def load_for_training(spec: config.ModelSpec, tokenizer):
         )
         model.enable_input_require_grads()
     else:
-        model = AutoModelForCausalLM.from_pretrained(spec.base_id)
+        model = AutoModelForCausalLM.from_pretrained(
+            spec.base_id, dtype=getattr(torch, spec.base_dtype)
+        )
+        if spec.gradient_checkpointing:
+            # The base is frozen, so nothing before the first adapter needs a gradient;
+            # with checkpointing on, backward then has no graph to recompute through.
+            # The 4-bit path gets this from prepare_model_for_kbit_training.
+            model.enable_input_require_grads()
 
     model.config.pad_token_id = tokenizer.pad_token_id
     model = get_peft_model(model, lora_config(spec))
+    if spec.base_dtype:
+        # Trainable weights must be fp32 even when the frozen base is fp16: the grad
+        # scaler refuses to unscale fp16 gradients, and fp16 adapter updates underflow.
+        for param in model.parameters():
+            if param.requires_grad:
+                param.data = param.data.float()
     model.config.use_cache = False  # incompatible with gradient checkpointing
     return model
 
 
-def build_prompt(question: str, spec: config.ModelSpec, tokenizer) -> str:
-    """The exact text an arm is asked with.
-
-    One definition, used by scoring, generation and the demo alike. When these
-    drifted apart in the notebooks, the demo was answering a differently-worded
-    question than the one the metric was computed on.
-    """
-    question = question.strip()
-    if spec.prompt_style == "chat":
-        return tokenizer.apply_chat_template(
-            [{"role": "user", "content": question}],
-            tokenize=False,
-            add_generation_prompt=True,
-        )
-    return config.PROMPT_TEMPLATE.format(q=question)
+def build_prompt(question: str, tokenizer) -> str:
+    """The exact text the model is asked with: one definition for scoring, answers and demo."""
+    return tokenizer.apply_chat_template(
+        [{"role": "user", "content": question.strip()}],
+        tokenize=False,
+        add_generation_prompt=True,
+    )
 
 
 def resolve_adapter(spec: config.ModelSpec) -> str:
@@ -138,10 +148,10 @@ def resolve_adapter(spec: config.ModelSpec) -> str:
     return str(spec.output_dir if spec.output_dir.exists() else spec.hub_repo)
 
 
-def load_base_model(spec: config.ModelSpec, device: str | None = None):
-    """The *un*-fine-tuned base model — the control condition Phase 6.2 needs."""
+def load_base_model(spec: config.ModelSpec, device: str | None = None, in_4bit: bool = False):
+    """The base model without any adapter, in 16-bit or in 4-bit."""
     device = device or best_device()
-    if spec.load_in_4bit and device == "cuda":
+    if in_4bit:
         model = AutoModelForCausalLM.from_pretrained(
             spec.base_id,
             quantization_config=quantization_config(),
@@ -161,7 +171,7 @@ def load_arm(
     adapter: str | Path | None = None,
     device: str | None = None,
 ) -> tuple[str, object]:
-    """One arm of the 2x2, plus the run name it is recorded under.
+    """One setup, plus the run name it is recorded under.
 
     `base=True` is the untrained control. Returning the name from the same call
     that loads the weights means a metric can never be filed against the wrong
@@ -173,8 +183,15 @@ def load_arm(
     if base:
         return run_name, load_base_model(spec, device)
 
+    device = device or best_device()
+    if spec.load_in_4bit and device != "cuda":
+        raise RuntimeError(
+            f"{spec.key} was trained on a 4-bit base and must be scored on one, "
+            "which needs a CUDA GPU"
+        )
+
     adapter = str(adapter) if adapter is not None else resolve_adapter(spec)
-    model = PeftModel.from_pretrained(load_base_model(spec, device), adapter)
+    model = PeftModel.from_pretrained(load_base_model(spec, device, spec.load_in_4bit), adapter)
     model.eval()
     return run_name, model
 
@@ -224,7 +241,7 @@ class DomainChatModel:
         self.model.config.use_cache = True  # KV cache back on for fast generation
 
     def build_prompt(self, question: str) -> str:
-        return build_prompt(question, self.spec, self.tokenizer)
+        return build_prompt(question, self.tokenizer)
 
     @torch.no_grad()
     def generate(self, question: str, preset: GenerationPreset | None = None) -> str:

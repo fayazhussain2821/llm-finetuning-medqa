@@ -19,10 +19,6 @@ repos:
     rev: 0.8.1
     hooks:
       - id: nbstripout
-        # notebooks/original/ is the historical record — its outputs ARE the
-        # evidence of the reported results. .gitattributes exempts it from the
-        # filter; this keeps the hook consistent with that.
-        exclude: ^notebooks/original/
 
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v6.0.0
@@ -34,6 +30,4 @@ repos:
       - id: check-yaml
       - id: check-toml
       - id: end-of-file-fixer
-        exclude: ^notebooks/original/
       - id: trailing-whitespace
-        exclude: ^notebooks/original/

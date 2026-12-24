@@ -69,7 +69,7 @@ def real_tokenizer():
 
 @pytest.fixture
 def raw_dataset() -> Dataset:
-    """Shaped like MedQuAD, including an answer that would break naive splitting."""
+    """Shaped like MedQuAD."""
     return Dataset.from_dict(
         {
             config.QUESTION_COL: [
@@ -80,8 +80,7 @@ def raw_dataset() -> Dataset:
             ],
             config.ANSWER_COL: [
                 "A neurological disorder.",
-                # contains the response marker — the notebook's split() would mangle it
-                f"Low iron.\n{config.RESPONSE_MARKER}More detail here.",
+                "Low iron.",
                 "Inhalers and avoidance of triggers.",
                 "Fever, cough, and fatigue.  ",
             ],

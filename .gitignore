@@ -22,11 +22,17 @@ __pycache__/
 *.gguf
 checkpoints/
 checkpoint-*/
-outputs/
+outputs/*
 runs/
 data/
-gpt2-medqa-lora/
-tinyllama-medqa-qlora/
+
+# Adapters and checkpoints stay out. The measured results are small and are the evidence
+# for the README, so they are committed.
+!outputs/metrics.json
+!outputs/training_cost.json
+!outputs/generations/
+!outputs/per_example/
+!outputs/review/
 
 # ── secrets ──
 .env

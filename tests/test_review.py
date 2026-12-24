@@ -17,7 +17,7 @@ def _generations(n: int = 5) -> dict[str, list[dict]]:
     """Distinct answers per arm, worded so they never contain an arm's name.
 
     The blinding test asserts no arm name survives into the rendered sheet. If the
-    fixture wrote "gpt2-lora answer 3" as the prediction itself, that assertion
+    fixture wrote "qwen-lora answer 3" as the prediction itself, that assertion
     could never pass and would say nothing about the renderer.
     """
     return {
@@ -85,21 +85,21 @@ def test_ratings_skeleton_matches_the_sheet():
 
 # ── unblinding ─────────────────────────────────────────────────────────
 def test_unblind_routes_each_score_to_the_arm_that_earned_it():
-    key = {"q01": {"A": "gpt2-lora", "B": "tinyllama-qlora"}}
+    key = {"q01": {"A": "qwen-lora", "B": "qwen-qlora"}}
     assert review.unblind({"q01": {"A": 2, "B": 5}}, key) == {
-        "gpt2-lora": [2],
-        "tinyllama-qlora": [5],
+        "qwen-lora": [2],
+        "qwen-qlora": [5],
     }
 
 
 def test_unblind_skips_unrated_answers_without_inventing_a_score():
     """A half-finished sheet must report on what was rated, not fill in blanks."""
-    key = {"q01": {"A": "gpt2-lora", "B": "tinyllama-qlora"}}
-    assert review.unblind({"q01": {"A": 4, "B": None}}, key) == {"gpt2-lora": [4]}
+    key = {"q01": {"A": "qwen-lora", "B": "qwen-qlora"}}
+    assert review.unblind({"q01": {"A": 4, "B": None}}, key) == {"qwen-lora": [4]}
 
 
 def test_unblind_rejects_a_score_outside_the_scale():
-    key = {"q01": {"A": "gpt2-lora"}}
+    key = {"q01": {"A": "qwen-lora"}}
     with pytest.raises(ValueError):
         review.unblind({"q01": {"A": 7}}, key)
 
@@ -107,18 +107,18 @@ def test_unblind_rejects_a_score_outside_the_scale():
 def test_unblind_rejects_ratings_that_do_not_match_the_key():
     """Re-sampling the sheet after rating it would silently misattribute scores."""
     with pytest.raises(KeyError):
-        review.unblind({"q99": {"A": 3}}, {"q01": {"A": "gpt2-lora"}})
+        review.unblind({"q99": {"A": 3}}, {"q01": {"A": "qwen-lora"}})
 
 
 def test_unblind_refuses_an_entirely_empty_sheet():
-    key = {"q01": {"A": "gpt2-lora"}}
+    key = {"q01": {"A": "qwen-lora"}}
     with pytest.raises(ValueError):
         review.unblind({"q01": {"A": None}}, key)
 
 
 # ── aggregation ────────────────────────────────────────────────────────
 def test_summarise_reports_mean_spread_and_wrong_rate():
-    summary = review.summarise({"gpt2-lora": [1, 2, 4, 5]})["gpt2-lora"]
+    summary = review.summarise({"qwen-lora": [1, 2, 4, 5]})["qwen-lora"]
     assert summary["mean"] == pytest.approx(3.0)
     assert summary["wrong_rate"] == pytest.approx(0.5)  # the 1 and the 2
     assert summary["n_rated"] == 4
@@ -149,9 +149,9 @@ def test_summarise_never_silently_claims_a_rater():
 
 
 def test_markdown_table_renders_every_rated_arm():
-    table = review.markdown_table(review.summarise({"gpt2-lora": [1, 2], "tinyllama-qlora": [5]}))
-    assert "| `gpt2-lora` |" in table and "| `tinyllama-qlora` |" in table
-    assert "100%" in table  # gpt2-lora scored 1 and 2: entirely wrong
+    table = review.markdown_table(review.summarise({"qwen-lora": [1, 2], "qwen-qlora": [5]}))
+    assert "| `qwen-lora` |" in table and "| `qwen-qlora` |" in table
+    assert "100%" in table  # qwen-lora scored 1 and 2: entirely wrong
 
 
 # ── paired comparison ──────────────────────────────────────────────────
@@ -207,9 +207,9 @@ def test_comparison_table_says_no_when_the_interval_spans_zero():
 
 
 def test_per_question_regroups_by_arm_and_drops_unrated():
-    key = {"q01": {"A": "gpt2-lora", "B": "tinyllama-qlora"}}
+    key = {"q01": {"A": "qwen-lora", "B": "qwen-qlora"}}
     scored = review.per_question({"q01": {"A": 3, "B": None}}, key)
-    assert scored == {"q01": {"gpt2-lora": 3}}
+    assert scored == {"q01": {"qwen-lora": 3}}
 
 
 def test_load_generations_says_what_to_run_when_there_are_none(tmp_path):
