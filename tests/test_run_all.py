@@ -46,3 +46,8 @@ def test_summary_averages_over_seeds_and_ignores_test_runs(outputs):
     )
     table = summary.markdown_table()
     assert "| QLoRA (4-bit) | 0.5000 ± 0.1414 | – | 5.00 | 1.00 | 1.00 | 2 |" in table
+
+
+def test_a_tiny_spread_is_not_shown_as_zero():
+    assert summary._cell([0.33446, 0.33447], 4) == "0.3345 ± <0.0001"
+    assert summary._cell([1.5, 1.5], 2) == "1.50"

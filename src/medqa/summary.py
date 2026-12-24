@@ -35,7 +35,13 @@ def _cell(values: list[float], digits: int) -> str:
     if not values:
         return "–"
     mean = f"{statistics.fmean(values):.{digits}f}"
-    return mean if len(values) == 1 else f"{mean} ± {statistics.stdev(values):.{digits}f}"
+    spread = statistics.stdev(values) if len(values) > 1 else 0.0
+    if not spread:
+        return mean
+    smallest = 10**-digits
+    if spread < smallest / 2:  # would print as "± 0.00", which reads as no spread at all
+        return f"{mean} ± <{smallest:.{digits}f}"
+    return f"{mean} ± {spread:.{digits}f}"
 
 
 def markdown_table(metrics_path: Path | None = None, cost_path: Path | None = None) -> str:

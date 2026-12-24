@@ -160,6 +160,12 @@ def default_comparisons(runs: list[str]) -> list[tuple[str, str]]:
         # same model, same recipe, 4-bit vs 16-bit base: what quantisation cost
         ("qwen-lora", "qwen-qlora"),
     ]
+    # the same question again for every extra training seed
+    pairs += [
+        (f"qwen-lora-seed{seed}", f"qwen-qlora-seed{seed}")
+        for seed in config.TRAIN_SEEDS
+        if seed != config.TRAIN_SEED
+    ]
     return [(a, b) for a, b in pairs if a in runs and b in runs]
 
 

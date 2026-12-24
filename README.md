@@ -8,10 +8,30 @@ in two ways on the same medical questions. Only one thing changes: how the froze
 > ⚠️ **Not medical advice.** This is a study of fine-tuning methods. Small models state false things
 > with confidence.
 
+## The short answer
+
+- **Fine-tuning works.** Bits per byte fell by about 29% with LoRA and 27% with QLoRA, and the
+  overlap with the correct answers (ROUGE-L) doubled.
+- **4-bit saves memory.** The model is 48% smaller and peak GPU memory is 18% lower.
+- **4-bit costs a little quality.** LoRA's bits per byte are 2.3–2.4% lower than QLoRA's in all
+  three training rounds. ROUGE-L shows no clear difference.
+- **4-bit was slower here:** about 1.8 times the training time on a T4.
+- **Neither method makes the model reliable.** On 15 test questions about disease genes, the trained
+  models named a correct gene only 3 or 4 times. The untrained model managed 3.
+
+So on this GPU, 16-bit LoRA is the better choice when the model fits. QLoRA is for when it does not.
+
 ## Results
 
+Mean ± standard deviation over three training rounds (seeds 42, 43 and 44), scored on 1,640 test
+questions. ROUGE-L uses the first 200 of them.
+
 <!-- RESULTS:BEGIN -->
-_No results yet._
+| | Bits per byte ↓ | ROUGE-L ↑ | Peak GPU memory (GB) ↓ | Model size (GB) ↓ | Training time (h) ↓ | Runs |
+|---|---|---|---|---|---|---|
+| Before training | 0.4696 | 0.127 | – | – | – | 1 |
+| LoRA (16-bit) | 0.3345 ± <0.0001 | 0.266 ± 0.002 | 6.59 | 2.89 | 1.29 ± 0.11 | 3 |
+| QLoRA (4-bit) | 0.3425 ± 0.0003 | 0.265 ± 0.002 | 5.39 ± <0.01 | 1.50 | 2.29 ± 0.16 | 3 |
 <!-- RESULTS:END -->
 
 - **Bits per byte:** how surprised the model is by the correct answer. Lower is better.
@@ -23,7 +43,23 @@ _No results yet._
 The 95% ranges come from resampling the test questions 10,000 times.
 
 <!-- VARIANCE:BEGIN -->
-_No results yet._
+| run | bits/byte | 95% CI (eval sample) | n |
+|---|---|---|---|
+| `qwen-base` | 0.4696 | [0.4636, 0.4757] | 1640 |
+| `qwen-lora` | 0.3345 | [0.3255, 0.3434] | 1640 |
+| `qwen-lora-seed43` | 0.3344 | [0.3254, 0.3433] | 1640 |
+| `qwen-lora-seed44` | 0.3345 | [0.3255, 0.3433] | 1640 |
+| `qwen-qlora` | 0.3428 | [0.3337, 0.3518] | 1640 |
+| `qwen-qlora-seed43` | 0.3424 | [0.3332, 0.3514] | 1640 |
+| `qwen-qlora-seed44` | 0.3424 | [0.3333, 0.3514] | 1640 |
+
+| comparison | reduction | 95% CI | survives resampling? |
+|---|---|---|---|
+| `qwen-base` → `qwen-lora` | 28.8% | [27.2%, 30.4%] | yes |
+| `qwen-base` → `qwen-qlora` | 27.0% | [25.4%, 28.7%] | yes |
+| `qwen-qlora` → `qwen-lora` | 2.4% | [2.3%, 2.5%] | yes |
+| `qwen-qlora-seed43` → `qwen-lora-seed43` | 2.3% | [2.2%, 2.4%] | yes |
+| `qwen-qlora-seed44` → `qwen-lora-seed44` | 2.3% | [2.2%, 2.4%] | yes |
 <!-- VARIANCE:END -->
 
 ## The experiment
@@ -75,6 +111,11 @@ pytest                                  # tests, no GPU needed
 
 ## Limits
 
+- Speed and memory belong to these two recipes on a T4. QLoRA ran without mixed precision, which
+  probably explains part of its extra training time.
+- The untrained model was scored in 16-bit only.
+- Truthfulness was not scored in general. The gene count is a small check on the saved answers in
+  `outputs/generations/`: does the answer contain a gene that the correct answer names?
 - One small model and one dataset, so the result may not hold for bigger models.
 - The same disease can appear in training and test with different questions.
 - Answers that many rows share, such as standard sentences about inheritance, are only in training.
